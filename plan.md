@@ -112,7 +112,8 @@ Notebook unico: `nb-09-U-net.ipynb` (una seccion por fase, comentada)
 ### Fase 5 - Cierre
 - HECHO: experimentos finales (baseline + 5 canales + 15 skips) corrieron en
   Kaggle T4 a 200 ep; resultados en `results/` y figuras en `figures/`.
-- PENDIENTE: estudio de semillas (Extra) y memoria en Overleaf.
+- HECHO: estudio de semillas (Extra) y memoria en LaTeX (`memoria/memoria.tex`
+  + PDF compilado).
 - `model_unet_coins.pth` ya esta en `.gitignore`.
 - Push cuando se autorice.
 

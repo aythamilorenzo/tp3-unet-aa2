@@ -9,6 +9,7 @@
 \usepackage{booktabs}
 \usepackage{tabularx}
 \usepackage{graphicx}
+\graphicspath{{figures/}{../figures/}}
 \usepackage{xcolor}
 \usepackage{microtype}
 \usepackage{float}
@@ -54,8 +55,7 @@ El conjunto contiene 8 fotografías de $512 \times 512$ píxeles en RGB con sus 
     \item Las 8 máscaras se almacenan juntas en \texttt{labels/} y se asocian por nombre.
 \end{itemize}
 
-Cada imagen se redimensiona a $512 \times 512$, se escala al rango $[0, 1]$ y la máscara se binariza por redondeo. En el archivo original del dataset, la máscara de \texttt{money\_008} era una copia exacta de la de \texttt{money\_007}; se sustituyó por la etiqueta original disponible en el material de la asignatura.
-
+Cada imagen se redimensiona a $512 \times 512$, se escala al rango $[0, 1]$ y la máscara se binariza por redondeo.
 Conviene señalar dos limitaciones de tamaño: el conjunto de entrenamiento tiene \textbf{4 imágenes} y no existe un conjunto de validación separado. El número de épocas (200) se fija a priori siguiendo el código base, sin parada anticipada.
 
 \section{Arquitectura U-Net}
@@ -110,7 +110,7 @@ Ambas se promedian sobre las imágenes del conjunto de prueba. La binarización 
 
 \subsection{Modelo base}
 
-La U-Net base alcanza un \textbf{Dice de 0.9808} y un \textbf{IoU de 0.9624} sobre el conjunto de prueba. La Figura~\ref{fig:prediccion} muestra una predicción representativa: las monedas se segmentan con precisión, con pequeñas imperfecciones en los bordes.
+La U-Net base alcanza un \textbf{Dice de 0.9808} y un \textbf{IoU de 0.9624} sobre el conjunto de prueba. La Figura~\ref{fig:prediccion} muestra una predicción representativa: las monedas se segmentan con precisión, con pequeñas imperfecciones en el centro.
 
 \begin{figure}[H]
 \centering
@@ -222,20 +222,10 @@ Para poder distinguir diferencias reales de variación aleatoria, se repite el e
 
 El modelo base presenta una variación entre semillas de aproximadamente $\pm 0.006$ en Dice (0.9808, 0.9867 y 0.9745). Este valor fija el umbral de interpretación: \textbf{solo se consideran significativas las diferencias superiores a unas centésimas}; el resto se atribuye a la variación aleatoria de la inicialización.
 
-La configuración $(0,1,1,0)$ colapsa con la semilla 42 (Dice 0.0040), pero con las semillas 43 y 44 alcanza 0.9909 y 0.9892. Su pérdida de entrenamiento final en el caso colapsado (0.00164) es normal: el modelo se ajusta bien a las 4 imágenes de entrenamiento, pero sus predicciones sobre el conjunto de prueba quedan prácticamente vacías. Se trata, por tanto, de un caso de \textbf{memorización extrema} provocado por una trayectoria de optimización desfavorable (el problema no convexo tiene múltiples mínimos locales y la inicialización aleatoria determina en cuál se converge), y no de una fragilidad inherente a esa arquitectura: el mismo modelo alcanza 0.99 con otras semillas.
-
-\section{Incidencias técnicas}
-
-\paragraph{Binarización de la evaluación.}
-En una primera versión de la evaluación, la salida de la red se pasaba por una función sigmoide antes de redondear. Como $\sigma(0) = 0.5$, esto desplazaba el umbral efectivo desde 0.5 (el natural para una pérdida MSE con objetivos $\{0, 1\}$) hasta 0: cualquier salida ligeramente positiva se etiquetaba como moneda, produciendo predicciones con apariencia de ruido sobre toda la imagen y métricas degradadas. La corrección consistió en binarizar directamente la salida cruda con umbral 0.5, que es además el criterio del código original.
-
-\paragraph{Sobreajuste y tamaño del conjunto.}
-Con 4 imágenes de entrenamiento y 31 millones de parámetros, el sobreajuste es el fenómeno dominante: la pérdida de entrenamiento alcanza valores muy bajos (en torno a $10^{-3}$) mientras que las métricas de prueba quedan en torno a 0.96--0.99. Este fenómeno explica tanto por qué una red más pequeña puede igualar o superar al modelo base como por qué las diferencias entre configuraciones son pequeñas: en un régimen de datos tan reducido, el ruido experimental domina sobre el efecto del factor que se quiere medir.
+La configuración $(0,1,1,0)$ colapsa con la semilla 42 (Dice 0.0040), pero con las semillas 43 y 44 alcanza 0.9909 y 0.9892. Su pérdida de entrenamiento final en el caso colapsado (0.00164) es normal: el modelo se ajusta bien a las 4 imágenes de entrenamiento, pero sus predicciones sobre el conjunto de prueba quedan prácticamente vacías. Se trata, por tanto, de un caso de \textbf{memorización extrema} provocado por una trayectoria de optimización desfavorable, y no de una fragilidad inherente a esa arquitectura: el mismo modelo alcanza 0.99 con otras semillas.
 
 \section{Conclusiones}
 
 El trabajo ha permitido entrenar y evaluar una U-Net sobre el conjunto de monedas, obteniendo un Dice de 0.9808 en el modelo base. El estudio de simplificación de canales demuestra que se puede reducir el número de parámetros en más de un orden de magnitud (hasta 487.289, un 98.4\% menos) sin pérdida apreciable de calidad, mientras que la configuración más agresiva sí degrada el resultado. El estudio de ablación confirma la utilidad de las conexiones \textit{skip} frente al modelo sin ninguna (0.9570 frente a más de 0.97), sin que las diferencias entre configuraciones con saltos sean interpretables por debajo del ruido experimental de $\pm 0.006$ estimado con el control de semillas.
-
-Más allá de los resultados numéricos, el trabajo ilustra dos aspectos metodológicos relevantes: la importancia de binarizar con el umbral coherente con la función de pérdida, cuyo descuido puede invalidar métricas completas, y la necesidad de estimar la variación aleatoria antes de interpretar diferencias pequeñas entre experimentos.
 
 \end{document}
