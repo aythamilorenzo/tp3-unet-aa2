@@ -88,17 +88,25 @@ Notebook unico: `nb-09-U-net.ipynb` (una seccion por fase, comentada)
   tabla completa en `results/results_skips.csv`, figura `figures/skips_study.png`):
   - 0 skips: Dice 0.9570 (peor configuracion valida)
   - 1-3 skips: Dice 0.9703 - 0.9902 (mejor: solo s2 = 0.9902)
-  - ANOMALIA `(False,True,True,False)`: Dice 0.0040 con loss_final 0.00164
-    (train converge, test colapsa -> memorizacion extrema). Clasificar con el
-    estudio de semillas (Extra).
+  - ANOMALIA `(False,True,True,False)` (sem 42): Dice 0.0040 con loss_final
+    0.00164 -> memorizacion extrema por trayectoria de optimizacion. NO es
+    fragilidad de la configuracion: con semillas 43/44 da 0.9909/0.9892
+    (ver Extra). Varianza de semilla (1 de 3).
 - Commit: `feat: add skip connection ablation study`
 
-### Extra - Control de semillas
+### Extra - Control de semillas  → HECHO
 - baseline (4 skips) + `(False,True,True,False)` con semillas 42/43/44 (6 runs).
-- Objetivo: (1) clasificar el colapso de `(False,True,True,False)`: sistematico
-  o varianza de semilla; (2) estimar el ruido entre semillas (contexto para
-  comparar 0.98 vs 0.99 en la memoria).
-- Lanzar en Kaggle (~35 min); resultados en `results/results_seeds.csv`.
+- Resultado (`results/results_seeds.csv`):
+  - baseline: Dice 0.9808 / 0.9867 / 0.9745 -> ruido entre semillas ≈ ±0.006
+  - `(False,True,True,False)`: 0.0040 (sem 42, colapso) / 0.9909 (sem 43) /
+    0.9892 (sem 44)
+- Clasificacion: el colapso NO es fragilidad de la configuracion sino **varianza
+  de semilla** (1 de 3): loss_final 0.00164 (fit de train) + test dice 0.004 =
+  memorizacion extrema por trayectoria de optimizacion desfavorable (landscape
+  no convexo + inicializacion). La misma arquitectura llega a 0.99 con otras
+  semillas.
+- Lectura para la memoria: diferencias < ~0.006 entre configuraciones son ruido
+  de semilla; solo interpretar deltas mayores.
 - Commit: `feat: add seed robustness study`
 
 ### Fase 5 - Cierre
