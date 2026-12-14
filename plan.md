@@ -21,8 +21,8 @@ Notebook unico: `nb-09-U-net.ipynb` (una seccion por fase, comentada)
 - Extra opcional: baseline con 3 semillas (42,43,44) para estimar el ruido
   entre semillas. Decidir al final si hay tiempo/cuota.
 - Memoria final en LaTeX (Overleaf), fuera del alcance por ahora.
-- `labels/money_008.png` (copia identica de money_007): ya arreglada con
-  `tools/make_label_008.py` (anotacion manual: circulos + recorte del billete).
+- `labels/money_008.png` (copia identica de money_007): sustituida por la
+  etiqueta original del material de la asignatura (Moodle).
 
 ## Hecho
 
@@ -31,10 +31,9 @@ Notebook unico: `nb-09-U-net.ipynb` (una seccion por fase, comentada)
 - Jupyter instalado (`pip install notebook`); abrir con `python -m notebook`.
 - Dataset verificado: train `images/` (001-004), test `test/` (005-008),
   masks `labels/` (001-008), todas 512x512.
-- `labels/money_008.png` regenerada (antes copia de money_007) con
-  `tools/make_label_008.py`: anotacion manual (circulos por cierre de 3
-  puntos + recorte del billete), misma convencion; verificada por overlay
-  y cobertura.
+- `labels/money_008.png` (antes copia de money_007): sustituida por la
+  etiqueta original del material de la asignatura (Moodle); comprobada
+  por overlay y cobertura (practicamente identica a la version manual).
 - CUDA OK (RTX 4070). Portatil: RTX 2060 6GB (ver Decisiones).
 
 ### Fase 1 - Arreglos del codigo base  → commit `fix: correct dataset paths and train and test split`
