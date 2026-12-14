@@ -1,0 +1,241 @@
+\documentclass[11pt, a4paper]{article}
+\usepackage[a4paper, margin=2.5cm]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[spanish, es-tabla]{babel}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+
+\usepackage{amsmath, amsfonts, amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{float}
+\usepackage{hyperref}
+
+\definecolor{maincolor}{RGB}{30, 64, 175}
+\definecolor{accentcolor}{RGB}{37, 99, 235}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=black,
+    citecolor=black,
+    urlcolor=accentcolor
+}
+
+\title{\textbf{\Large Práctica 3: Segmentación semántica con U-Net}\\
+\large Aprendizaje Automático II -- Curso 2026-27}
+
+\author{
+    Carlos Montesdeoca Vega \quad y \quad Aythami Lorenzo Padilla \\
+    \small \url{https://github.com/aythamilorenzo/tp3-unet-aa2.git}
+}
+
+\date{Diciembre 2026}
+
+\begin{document}
+
+\maketitle
+
+\section{Introducción y objetivos}
+
+Este trabajo aborda la segmentación semántica de imágenes mediante una red U-Net sobre un conjunto de fotografías de monedas. Se parte del código base proporcionado en clase y se persiguen tres objetivos: (i) entrenar y evaluar la arquitectura base, (ii) estudiar la reducción progresiva del número de canales en las etapas encoder y decoder, y (iii) realizar un estudio de ablación eliminando progresivamente las conexiones \textit{skip} entre encoder y decoder.
+
+Todos los experimentos mantienen intacto el protocolo del código base (función de pérdida \texttt{MSELoss}, optimizador Adam, tamaño de lote 4) y cambian \textbf{una sola variable cada vez} respecto al modelo base, de modo que cualquier diferencia observada pueda atribuirse al factor modificado.
+
+\section{Dataset y preprocesamiento}
+
+El conjunto contiene 8 fotografías de $512 \times 512$ píxeles en RGB con sus correspondientes máscaras binarias, donde los píxeles blancos delimitan las monedas. La división es fija:
+
+\begin{itemize}
+    \item \textbf{Entrenamiento:} \texttt{money\_001}--\texttt{money\_004} (4 imágenes).
+    \item \textbf{Prueba:} \texttt{money\_005}--\texttt{money\_008} (4 imágenes).
+    \item Las 8 máscaras se almacenan juntas en \texttt{labels/} y se asocian por nombre.
+\end{itemize}
+
+Cada imagen se redimensiona a $512 \times 512$, se escala al rango $[0, 1]$ y la máscara se binariza por redondeo. En el archivo original del dataset, la máscara de \texttt{money\_008} era una copia exacta de la de \texttt{money\_007}; se sustituyó por la etiqueta original disponible en el material de la asignatura.
+
+Conviene señalar dos limitaciones de tamaño: el conjunto de entrenamiento tiene \textbf{4 imágenes} y no existe un conjunto de validación separado. El número de épocas (200) se fija a priori siguiendo el código base, sin parada anticipada.
+
+\section{Arquitectura U-Net}
+
+La red consta de una parte de contracción (\textit{encoder}) que captura contexto reduciendo la resolución espacial, un cuello de botella (\textit{bottleneck}) con el mayor número de canales, y una parte de expansión (\textit{decoder}) que reconstruye la resolución mediante convoluciones transpuestas. Cada etapa \textit{skip} concatena la salida de un bloque del encoder con la entrada del bloque correspondiente del decoder, preservando información espacial fina.
+
+\begin{table}[H]
+\centering
+\caption{Estructura de la U-Net base (31.043.521 parámetros). $C$ indica el número de canales.}
+\label{tab:arquitectura}
+\begin{tabularx}{\linewidth}{l X l r}
+\toprule
+\textbf{Etapa} & \textbf{Operación} & \textbf{Canales} & \textbf{Salida} \\
+\midrule
+Entrada & Imagen RGB & 3 & $(3, 512, 512)$ \\
+$e_1$ & Conv block + MaxPool & 64 & $(64, 512, 512)$ \\
+$e_2$ & Conv block + MaxPool & 128 & $(128, 256, 256)$ \\
+$e_3$ & Conv block + MaxPool & 256 & $(256, 128, 128)$ \\
+$e_4$ & Conv block + MaxPool & 512 & $(512, 64, 64)$ \\
+Bottleneck & Conv block & 1024 & $(1024, 32, 32)$ \\
+$d_1$ & ConvT + skip $e_4$ + Conv block & 512 & $(512, 64, 64)$ \\
+$d_2$ & ConvT + skip $e_3$ + Conv block & 256 & $(256, 128, 128)$ \\
+$d_3$ & ConvT + skip $e_2$ + Conv block & 128 & $(128, 256, 256)$ \\
+$d_4$ & ConvT + skip $e_1$ + Conv block & 64 & $(64, 512, 512)$ \\
+Salida & Conv $1 \times 1$ & 1 & $(1, 512, 512)$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Cada \textit{conv block} aplica dos veces Conv$3 \times 3$ + BatchNorm + ReLU. La salida no lleva activación: la red emite valores crudos que se interpretan como la probabilidad de píxel de moneda y se comparan con la máscara mediante \texttt{MSELoss}.
+
+\section{Protocolo experimental}
+
+\subsection{Entrenamiento}
+
+El protocolo es idéntico al del código base: \texttt{MSELoss} y Adam con $\eta = 10^{-3}$ y \texttt{weight\_decay} $= 10^{-5}$, tamaño de lote 4 (con 4 imágenes de entrenamiento, un lote por época) y \textbf{200 épocas} fijas. La inicialización y el barajado se fijan con semilla 42.
+
+Para garantizar reproducibilidad se fuerzan los algoritmos deterministas de cuDNN (\texttt{cudnn.deterministic = True}, \texttt{cudnn.benchmark = False}). Se verificó que la repetición de una misma configuración devuelve exactamente los mismos resultados. Todos los experimentos finales se ejecutaron en la misma plataforma (GPU NVIDIA T4 de Kaggle), de modo que las comparaciones se realizan dentro de un único entorno.
+
+\subsection{Métricas}
+
+La segmentación se evalúa con dos métricas clásicas sobre la predicción binaria $P$ y la máscara de referencia $G$:
+
+\begin{align}
+    \text{Dice} &= \frac{2\,|P \cap G|}{|P| + |G|}, &
+    \text{IoU} &= \frac{|P \cap G|}{|P \cup G|}.
+\end{align}
+
+Ambas se promedian sobre las imágenes del conjunto de prueba. La binarización se realiza con umbral 0.5 sobre la salida cruda de la red; como la pérdida MSE empuja la salida hacia los valores objetivo $\{0, 1\}$, ese es el umbral natural del clasificador.
+
+\section{Resultados}
+
+\subsection{Modelo base}
+
+La U-Net base alcanza un \textbf{Dice de 0.9808} y un \textbf{IoU de 0.9624} sobre el conjunto de prueba. La Figura~\ref{fig:prediccion} muestra una predicción representativa: las monedas se segmentan con precisión, con pequeñas imperfecciones en los bordes.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/prediction_money_007.png}
+\caption{Ejemplo de predicción del modelo base: imagen original, máscara de referencia y predicción.}
+\label{fig:prediccion}
+\end{figure}
+
+\subsection{Simplificación progresiva de canales}
+
+Se entrena la U-Net con cinco configuraciones de canales, reduciendo en cada paso a la mitad los canales de todas las etapas encoder y decoder. Los parámetros totales se reducen aproximadamente un factor 4 por paso.
+
+\begin{table}[H]
+\centering
+\caption{Resultados del estudio de simplificación de canales (200 épocas, semilla 42).}
+\label{tab:canales}
+\begin{tabular}{l r c c}
+\toprule
+\textbf{Configuración} & \textbf{Parámetros} & \textbf{Dice} & \textbf{IoU} \\
+\midrule
+$[64 \ldots 1024]$ (base) & 31.043.521 & 0.9808 & 0.9624 \\
+$[32 \ldots 512]$ & 7.765.985 & \textbf{0.9857} & \textbf{0.9719} \\
+$[16 \ldots 256]$ & 1.944.049 & 0.9773 & 0.9558 \\
+$[8 \ldots 128]$ & 487.289 & 0.9756 & 0.9526 \\
+$[4 \ldots 64]$ & 122.461 & 0.8808 & 0.7952 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+La reducción de canales es \textbf{muy tolerante}: las configuraciones hasta $[8 \ldots 128]$ mantienen un Dice en torno a 0.98, y la configuración $[32 \ldots 512]$ incluso supera ligeramente al modelo base con cuatro veces menos parámetros. Solo la configuración más agresiva, $[4 \ldots 64]$, muestra una caída clara hasta 0.8808.
+
+Este comportamiento es coherente con el tamaño del conjunto de entrenamiento: con 4 imágenes y 31 millones de parámetros, el modelo tiene capacidad de sobra para memorizar los datos de entrenamiento, de modo que una red más pequeña actúa como regularizador y no pierde capacidad real de generalización. A partir de cierto punto, sin embargo, la capacidad se agota y la segmentación se resiente.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\linewidth]{figures/channels_study.png}
+\caption{Dice e IoU frente al número de parámetros en el estudio de simplificación de canales.}
+\label{fig:canales}
+\end{figure}
+
+\subsection{Ablación de las conexiones skip}
+
+El estudio de ablación recorre \textbf{todas las combinaciones posibles} de las cuatro conexiones \textit{skip} ($2^4 - 1 = 15$ configuraciones distintas del modelo base), sin seleccionar a dedo. Se organizan por número de saltos activos: quitar uno (4 variantes), dos (6), tres (4) y todos (1).
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Resultados de la ablación de conexiones skip (200 épocas, semilla 42). La columna \textit{Config.} indica la presencia (1) o ausencia (0) de cada salto $s_1 \ldots s_4$.}
+\label{tab:skips}
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{c c c c c c}
+\toprule
+\textbf{$s_1$} & \textbf{$s_2$} & \textbf{$s_3$} & \textbf{$s_4$} & \textbf{Dice} & \textbf{IoU} \\
+\midrule
+0 & 0 & 0 & 0 & 0.9570 & 0.9183 \\
+1 & 0 & 0 & 0 & 0.9816 & 0.9641 \\
+0 & 1 & 0 & 0 & 0.9902 & 0.9806 \\
+0 & 0 & 1 & 0 & 0.9789 & 0.9588 \\
+0 & 0 & 0 & 1 & 0.9805 & 0.9620 \\
+1 & 1 & 0 & 0 & 0.9896 & 0.9795 \\
+1 & 0 & 1 & 0 & 0.9894 & 0.9791 \\
+1 & 0 & 0 & 1 & 0.9866 & 0.9736 \\
+0 & 1 & 1 & 0 & 0.0040$^*$ & 0.0020$^*$ \\
+0 & 1 & 0 & 1 & 0.9894 & 0.9790 \\
+0 & 0 & 1 & 1 & 0.9703 & 0.9423 \\
+1 & 1 & 1 & 0 & 0.9884 & 0.9773 \\
+1 & 1 & 0 & 1 & 0.9830 & 0.9668 \\
+1 & 0 & 1 & 1 & 0.9746 & 0.9506 \\
+0 & 1 & 1 & 1 & 0.9869 & 0.9743 \\
+\bottomrule
+\end{tabular}
+
+$^*$Configuración que colapsa con la semilla 42; con las semillas 43 y 44 obtiene 0.9909 y 0.9892 (ver Sección~\ref{sec:semillas}).
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\linewidth]{figures/skips_study.png}
+\caption{Dice medio por número de saltos activos. El punto en cero corresponde a la configuración que colapsa con la semilla 42.}
+\label{fig:skips}
+\end{figure}
+
+Las conclusiones del estudio son dos. En primer lugar, \textbf{las conexiones skip sí aportan}: la configuración sin ningún salto obtiene el peor resultado (0.9570), mientras que cualquier configuración con uno o más saltos se sitúa por encima de 0.97. En segundo lugar, \textbf{las diferencias entre configuraciones con saltos son pequeñas} (entre 0.97 y 0.99), de modo que no se pueden interpretar como significativas sin estimar antes el ruido experimental, tal y como se hace en la Sección~\ref{sec:semillas}.
+
+La configuración con mejor resultado (0.9902) es la que conserva únicamente el salto $s_2$, lo que sugiere, en este conjunto de datos tan reducido, que los saltos de mayor resolución son suficientes para la segmentación de objetos relativamente grandes como las monedas.
+
+\subsection{Robustez: control de semillas}
+\label{sec:semillas}
+
+Para poder distinguir diferencias reales de variación aleatoria, se repite el entrenamiento del modelo base y de una configuración concreta con tres semillas distintas (42, 43 y 44).
+
+\begin{table}[H]
+\centering
+\caption{Control de semillas: repetición del modelo base y de la configuración $(0,1,1,0)$.}
+\label{tab:semillas}
+\begin{tabular}{c l c c c}
+\toprule
+\textbf{Semilla} & \textbf{Configuración} & \textbf{Dice} & \textbf{IoU} & \textbf{Loss final} \\
+\midrule
+42 & Modelo base & 0.9808 & 0.9624 & 0.00084 \\
+42 & $(0,1,1,0)$ & 0.0040 & 0.0020 & 0.00164 \\
+43 & Modelo base & 0.9867 & 0.9739 & 0.00083 \\
+43 & $(0,1,1,0)$ & 0.9909 & 0.9820 & 0.00081 \\
+44 & Modelo base & 0.9745 & 0.9506 & 0.00070 \\
+44 & $(0,1,1,0)$ & 0.9892 & 0.9786 & 0.00065 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+El modelo base presenta una variación entre semillas de aproximadamente $\pm 0.006$ en Dice (0.9808, 0.9867 y 0.9745). Este valor fija el umbral de interpretación: \textbf{solo se consideran significativas las diferencias superiores a unas centésimas}; el resto se atribuye a la variación aleatoria de la inicialización.
+
+La configuración $(0,1,1,0)$ colapsa con la semilla 42 (Dice 0.0040), pero con las semillas 43 y 44 alcanza 0.9909 y 0.9892. Su pérdida de entrenamiento final en el caso colapsado (0.00164) es normal: el modelo se ajusta bien a las 4 imágenes de entrenamiento, pero sus predicciones sobre el conjunto de prueba quedan prácticamente vacías. Se trata, por tanto, de un caso de \textbf{memorización extrema} provocado por una trayectoria de optimización desfavorable (el problema no convexo tiene múltiples mínimos locales y la inicialización aleatoria determina en cuál se converge), y no de una fragilidad inherente a esa arquitectura: el mismo modelo alcanza 0.99 con otras semillas.
+
+\section{Incidencias técnicas}
+
+\paragraph{Binarización de la evaluación.}
+En una primera versión de la evaluación, la salida de la red se pasaba por una función sigmoide antes de redondear. Como $\sigma(0) = 0.5$, esto desplazaba el umbral efectivo desde 0.5 (el natural para una pérdida MSE con objetivos $\{0, 1\}$) hasta 0: cualquier salida ligeramente positiva se etiquetaba como moneda, produciendo predicciones con apariencia de ruido sobre toda la imagen y métricas degradadas. La corrección consistió en binarizar directamente la salida cruda con umbral 0.5, que es además el criterio del código original.
+
+\paragraph{Sobreajuste y tamaño del conjunto.}
+Con 4 imágenes de entrenamiento y 31 millones de parámetros, el sobreajuste es el fenómeno dominante: la pérdida de entrenamiento alcanza valores muy bajos (en torno a $10^{-3}$) mientras que las métricas de prueba quedan en torno a 0.96--0.99. Este fenómeno explica tanto por qué una red más pequeña puede igualar o superar al modelo base como por qué las diferencias entre configuraciones son pequeñas: en un régimen de datos tan reducido, el ruido experimental domina sobre el efecto del factor que se quiere medir.
+
+\section{Conclusiones}
+
+El trabajo ha permitido entrenar y evaluar una U-Net sobre el conjunto de monedas, obteniendo un Dice de 0.9808 en el modelo base. El estudio de simplificación de canales demuestra que se puede reducir el número de parámetros en más de un orden de magnitud (hasta 487.289, un 98.4\% menos) sin pérdida apreciable de calidad, mientras que la configuración más agresiva sí degrada el resultado. El estudio de ablación confirma la utilidad de las conexiones \textit{skip} frente al modelo sin ninguna (0.9570 frente a más de 0.97), sin que las diferencias entre configuraciones con saltos sean interpretables por debajo del ruido experimental de $\pm 0.006$ estimado con el control de semillas.
+
+Más allá de los resultados numéricos, el trabajo ilustra dos aspectos metodológicos relevantes: la importancia de binarizar con el umbral coherente con la función de pérdida, cuyo descuido puede invalidar métricas completas, y la necesidad de estimar la variación aleatoria antes de interpretar diferencias pequeñas entre experimentos.
+
+\end{document}
