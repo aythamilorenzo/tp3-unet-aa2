@@ -48,22 +48,36 @@ Notebook unico: `nb-09-U-net.ipynb` (una seccion por fase, comentada)
 - `dice_coeff()` e `iou_score()` propios (sin dependencias nuevas).
 - Tabla Dice/IoU por imagen de test + media (pandas).
 - Figuras imagen | GT | prediccion por imagen.
-- Resultados con 50 epocas: **Dice medio 0.2575 / IoU 0.1479** (falsos positivos
-  en fondo; subira con 200 epocas). OJO: esa media incluia a money_008 con la
-  mascara equivocada; re-ejecutar para refrescar las metricas.
+- Resultados con 50 epocas: Dice 0.2575 / IoU 0.1479 -> INVALIDADOS: la
+  binarizacion usaba sigmoid+round (umbral 0 en vez de 0.5) y esa media
+  incluia a money_008 con la mascara equivocada. Ver commit `fix: binarize
+  predictions at 0.5 to match mse training`. Las cifras oficiales son las de
+  Fase 3 / Fase 4 (200 epocas, Kaggle).
 - Diagnostico timeouts: kernels huerfanos de ejecuciones previas peleando por la
   GPU. Ejecutar el notebook de una sola vez o esperar a que muera el kernel anterior.
 
 ## Pendiente
 
-### Fase 3 - Simplificacion progresiva de canales
+### Fase 3 - Simplificacion progresiva de canales  → HECHO
 - Variantes (encoder+decoder): [64,128,256,512,1024] (base) → [32,...] → [16,...]
   → [8,...] → [4,...] (extremo: hasta donde aguanta). 5 configuraciones.
 - Contar parametros por variante; todas con 200 epocas y misma semilla.
-- Tabla comparativa (params, tiempo, Dice/IoU medios) + grafico.
+- Resultado (Kaggle T4, 200 ep; datos en `results/results_channels.csv`):
+
+  | config | params | Dice | IoU |
+  |---|---|---|---|
+  | [64..1024] | 31.043.521 | 0.9808 | 0.9624 |
+  | [32..512] | 7.765.985 | 0.9857 | 0.9719 |
+  | [16..256] | 1.944.049 | 0.9773 | 0.9558 |
+  | [8..128] | 487.289 | 0.9756 | 0.9526 |
+  | [4..64] | 122.461 | 0.8808 | 0.7952 |
+
+- Lectura: degradacion suave hasta [8..]; [32..] supera al base (menos capacidad
+  = menos sobreajuste con datos diminutos); [4..] cae claramente. Figura:
+  `figures/channels_study.png`.
 - Commit: `feat: add channel reduction study`
 
-### Fase 4 - Ablacion de skip connections
+### Fase 4 - Ablacion de skip connections  → HECHO
 - **Todas las combinaciones posibles** de 4 skips: 2^4 - 1 = 15 variantes
   (sin elegir a dedo), organizadas por nivel:
   - quitar 1 (4 variantes): cual duele mas
@@ -71,15 +85,28 @@ Notebook unico: `nb-09-U-net.ipynb` (una seccion por fase, comentada)
   - quitar 3 (4 variantes): con cual unico se salva la red
   - quitar 4 (1 variante): degradacion total
 - Ajustar canales del decoder cuando no hay skip (flag `use_skip` en decoder_block).
-- Mismo protocolo que Fase 3 (200 ep, misma semilla): tabla + figuras de degradacion.
+- Mismo protocolo que Fase 3 (200 ep, misma semilla). Resultado (Kaggle T4;
+  tabla completa en `results/results_skips.csv`, figura `figures/skips_study.png`):
+  - 0 skips: Dice 0.9570 (peor configuracion valida)
+  - 1-3 skips: Dice 0.9703 - 0.9902 (mejor: solo s2 = 0.9902)
+  - ANOMALIA `(False,True,True,False)`: Dice 0.0040 con loss_final 0.00164
+    (train converge, test colapsa -> memorizacion extrema). Clasificar con el
+    estudio de semillas (Extra).
 - Commit: `feat: add skip connection ablation study`
 
+### Extra - Control de semillas
+- baseline (4 skips) + `(False,True,True,False)` con semillas 42/43/44 (6 runs).
+- Objetivo: (1) clasificar el colapso de `(False,True,True,False)`: sistematico
+  o varianza de semilla; (2) estimar el ruido entre semillas (contexto para
+  comparar 0.98 vs 0.99 en la memoria).
+- Lanzar en Kaggle (~35 min); resultados en `results/results_seeds.csv`.
+- Commit: `feat: add seed robustness study`
+
 ### Fase 5 - Cierre
-- Ejecutar TODOS los experimentos finales (baseline + 5 canales + 15 skips)
-  con 200 epocas en **Kaggle/Colab** (mismo entorno para toda la tabla final).
-- Figuras exportadas a `figures/` para la memoria; tabla final en plan.md.
+- HECHO: experimentos finales (baseline + 5 canales + 15 skips) corrieron en
+  Kaggle T4 a 200 ep; resultados en `results/` y figuras en `figures/`.
+- PENDIENTE: estudio de semillas (Extra) y memoria en Overleaf.
 - `model_unet_coins.pth` ya esta en `.gitignore`.
-- Memoria en Overleaf (posterior).
 - Push cuando se autorice.
 
 ## Como ejecutar
